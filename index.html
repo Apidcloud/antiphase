@@ -118,6 +118,17 @@
       margin-top: 8px;
     }
 
+    .audio-credit {
+      margin: 8px 0 0;
+      font-size: 13px;
+      color: #666;
+    }
+
+    .audio-credit a {
+      color: #4983db;
+      font-weight: 700;
+    }
+
     #statusLabel {
       color: #666;
       font-size: 13px;
@@ -219,16 +230,22 @@
         <div>
           <p>Pick Audio</p>
           <select id="audioSelect">
-            <option value="example-audio/94224__reaktorplayer__sine-sweep-20-hz-to-20-khz-10-seconds.wav" selected>Sine Sweep 20Hz–20kHz (10s)</option>
+            <option value="example-audio/265445__djfroyd__sine-wave-in-c-minor.wav" selected>Sine Wave in C Minor</option>
             <option value="custom">Choose your own file...</option>
           </select>
           <input type="file" id="audioPicker" accept="audio/wav,audio/mpeg,audio/ogg,audio/flac,audio/aac,audio/mp4" style="display: none;" />
+          <p id="audioCredit" class="audio-credit"></p>
         </div>
         <div>
           <div class="transport-buttons">
             <button id="playBtn" disabled>▶ Play</button>
-            <button id="pauseBtn" disabled>⏸ Pause</button>
             <button id="stopBtn" disabled>⏹ Stop</button>
+            <select id="playbackRate">
+              <option value="0.25">0.25x</option>
+              <option value="0.5" selected>0.5x</option>
+              <option value="0.75">0.75x</option>
+              <option value="1">1x</option>
+            </select>
           </div>
           <p class="volume-warning">⚠ Lower your volume before playing. Some audio files (e.g., raw sine sweeps) can be harsh at high volume.</p>
           <p id="statusLabel">Loading audio...</p>
@@ -243,9 +260,18 @@
     const audioSelect = document.getElementById('audioSelect');
     const audioPicker = document.getElementById('audioPicker');
     const playBtn = document.getElementById('playBtn');
-    const pauseBtn = document.getElementById('pauseBtn');
     const stopBtn = document.getElementById('stopBtn');
     const statusLabel = document.getElementById('statusLabel');
+    const playbackRateSelect = document.getElementById('playbackRate');
+    const audioCredit = document.getElementById('audioCredit');
+
+    const audioCredits = {
+      'example-audio/265445__djfroyd__sine-wave-in-c-minor.wav': {
+        title: 'Sine Wave in C Minor',
+        author: 'djfroyd',
+        url: 'https://freesound.org/people/djfroyd/sounds/265445/',
+      },
+    };
 
     class Complex {
       constructor(re, im = 0) {
@@ -329,19 +355,73 @@
     }
 
     // must be power of 2 for the radix-2 FFT (Cooley-Tukey)
-    // 8192 gives ~1 Hz resolution at 44100 Hz sample rate (44100 / 8192 ≈ 5.4 Hz per bin)
-    const FFT_SIZE = 8192;
+    // cap at 2^17 = 131072 samples (~2.7s at 48kHz) to prevent stack overflow
+    // with the recursive FFT, and to keep memory reasonable (we hold 2 buffers:
+    // original + phase-shifted inverse)
+    const MAX_FFT_SAMPLES = 131072;
+
+    // display window for the waveform plot (subset of the full buffer)
+    const DISPLAY_WINDOW = 8192;
+
+    let originalSamples = null;
+    let inverseSamples = null;
+    let spectrum = null;
+    let processedLength = 0;
+    let sampleRate = 0;
 
     let waveformInitialised = false;
     let spectrumInitialised = false;
 
-    function plotWaveform(buffer, sampleOffset) {
-      const samples = buffer.getChannelData(0);
+    function nextPowerOf2(n) {
+      let p = 1;
+      while (p < n) {
+        p <<= 1;
+      }
+      return p;
+    }
+
+    function processAudio(buffer) {
+      sampleRate = buffer.sampleRate;
+      const raw = buffer.getChannelData(0);
+      const cappedLength = Math.min(raw.length, MAX_FFT_SAMPLES);
+      processedLength = nextPowerOf2(cappedLength);
+
+      // pad with zeros to the next power of 2
+      const complexSamples = [];
+      for (let i = 0; i < processedLength; i++) {
+        complexSamples.push(new Complex(i < cappedLength ? raw[i] : 0));
+      }
+
+      // FFT the entire (capped) signal
+      spectrum = fft(complexSamples);
+
+      // store original time-domain samples
+      originalSamples = new Float32Array(processedLength);
+      for (let i = 0; i < processedLength; i++) {
+        originalSamples[i] = complexSamples[i].re;
+      }
+
+      // compute the inverse: multiply all frequency bins by Complex(-1, 0)
+      // this flips the phase of every component by π (e^(iπ) = -1)
+      const inverseSpectrum = spectrum.map(c => c.mul(new Complex(-1, 0)));
+      const inverseComplex = fftInverse(inverseSpectrum);
+
+      inverseSamples = new Float32Array(processedLength);
+      for (let i = 0; i < processedLength; i++) {
+        inverseSamples[i] = inverseComplex[i].re;
+      }
+
+      statusLabel.textContent = 'Audio processed — ' +
+        (processedLength / sampleRate).toFixed(1) + 's (' + processedLength + ' samples), ' +
+        sampleRate + ' Hz';
+    }
+
+    function plotWaveform(sampleOffset) {
       const offset = sampleOffset || 0;
-      const end = Math.min(offset + FFT_SIZE, samples.length);
+      const end = Math.min(offset + DISPLAY_WINDOW, processedLength);
       const N = end - offset;
 
-      if (N < FFT_SIZE) {
+      if (N <= 0) {
         return;
       }
 
@@ -349,13 +429,14 @@
       const amplitudes = [];
       for (let i = 0; i < N; i++) {
         theta.push((2 * Math.PI * i) / N);
-        amplitudes.push(samples[offset + i]);
+        amplitudes.push(originalSamples[offset + i]);
       }
 
       const trace = {
         x: theta,
         y: amplitudes,
         mode: 'lines',
+        name: 'Original',
         line: { color: '#4983db' },
       };
 
@@ -375,31 +456,35 @@
       }
     }
 
-    function plotSpectrum(buffer, sampleOffset) {
-      const samples = buffer.getChannelData(0);
+    function plotSpectrum(sampleOffset) {
       const offset = sampleOffset || 0;
-      const end = Math.min(offset + FFT_SIZE, samples.length);
+      const end = Math.min(offset + DISPLAY_WINDOW, processedLength);
       const N = end - offset;
 
-      if (N < FFT_SIZE) {
+      if (N <= 0) {
         return;
       }
 
       const complexSamples = [];
       for (let i = offset; i < end; i++) {
-        complexSamples.push(new Complex(samples[i]));
+        complexSamples.push(new Complex(originalSamples[i]));
       }
 
-      const spectrum = fft(complexSamples);
+      // pad to DISPLAY_WINDOW if needed
+      while (complexSamples.length < DISPLAY_WINDOW) {
+        complexSamples.push(new Complex(0));
+      }
+
+      const windowSpectrum = fft(complexSamples);
       // only show the first half (up to Nyquist: sampleRate / 2),
       // the second half is a mirror for real signals
-      const halfN = FFT_SIZE / 2;
+      const halfN = DISPLAY_WINDOW / 2;
       const freqs = [];
       const magnitudes = [];
 
       for (let k = 0; k < halfN; k++) {
-        freqs.push(k * buffer.sampleRate / FFT_SIZE);
-        const mag = Math.sqrt(spectrum[k].re * spectrum[k].re + spectrum[k].im * spectrum[k].im);
+        freqs.push(k * sampleRate / DISPLAY_WINDOW);
+        const mag = Math.sqrt(windowSpectrum[k].re * windowSpectrum[k].re + windowSpectrum[k].im * windowSpectrum[k].im);
         // use log scale so we can see the smaller components
         // (same approach as blurrier's frequency map visualization)
         magnitudes.push(20 * Math.log1p(mag));
@@ -434,6 +519,8 @@
     let isPlaying = false;
     let isPaused = false;
     let playbackStartTime = 0;
+    let playbackSampleOffset = 0;
+    let currentPlaybackRate = 1;
     let animFrameId = null;
 
     function getAudioContext() {
@@ -445,53 +532,90 @@
 
     function setTransportEnabled(enabled) {
       playBtn.disabled = !enabled;
-      pauseBtn.disabled = true;
       stopBtn.disabled = true;
+      playBtn.textContent = '▶ Play';
+    }
+
+    function updateAudioCredit(selectedValue, customFileName = '') {
+      const credit = audioCredits[selectedValue];
+      if (credit) {
+        audioCredit.innerHTML = 'Source: <a href="' + credit.url + '" target="_blank" rel="noopener noreferrer">' +
+          credit.title + '</a> by ' + credit.author + ' on Freesound';
+        return;
+      }
+      if (selectedValue === 'custom') {
+        audioCredit.textContent = customFileName ? 'Source: Custom file — ' + customFileName : 'Source: Custom file';
+        return;
+      }
+      audioCredit.textContent = '';
+    }
+
+    function getCurrentPlaybackSampleOffset(now = getAudioContext().currentTime) {
+      const elapsed = now - playbackStartTime;
+      const advancedSamples = Math.floor(elapsed * sampleRate * currentPlaybackRate);
+      return Math.min(processedLength, playbackSampleOffset + advancedSamples);
+    }
+
+    function syncPlaybackTimeline(nextRate, now = getAudioContext().currentTime) {
+      playbackSampleOffset = getCurrentPlaybackSampleOffset(now);
+      playbackStartTime = now;
+      currentPlaybackRate = nextRate;
+    }
+
+    function resetPlaybackView() {
+      if (!originalSamples) {
+        return;
+      }
+      plotWaveform(0);
+      plotSpectrum(0);
     }
 
     function updateTransportState() {
-      playBtn.disabled = !audioBuffer || (isPlaying && !isPaused);
-      pauseBtn.disabled = !isPlaying;
+      playBtn.disabled = !audioBuffer;
       stopBtn.disabled = !isPlaying;
-      pauseBtn.textContent = isPaused ? '▶ Resume' : '⏸ Pause';
+      playBtn.textContent = isPaused ? '▶ Resume' : (isPlaying ? '⏸ Pause' : '▶ Play');
     }
 
-    async function loadAudioFromUrl(url) {
+    function resetState() {
       stopPlayback();
       audioBuffer = null;
+      originalSamples = null;
+      inverseSamples = null;
+      spectrum = null;
+      processedLength = 0;
       waveformInitialised = false;
       spectrumInitialised = false;
       setTransportEnabled(false);
+    }
+
+    async function loadAudioFromUrl(url) {
+      resetState();
       statusLabel.textContent = 'Loading audio...';
 
       try {
         const response = await fetch(url);
         const arrayBuffer = await response.arrayBuffer();
         audioBuffer = await getAudioContext().decodeAudioData(arrayBuffer);
-        statusLabel.textContent = 'Audio loaded — ' + audioBuffer.duration.toFixed(1) + 's, ' + audioBuffer.sampleRate + ' Hz, ' + audioBuffer.numberOfChannels + ' ch';
+        processAudio(audioBuffer);
         setTransportEnabled(true);
-        plotWaveform(audioBuffer);
-        plotSpectrum(audioBuffer);
+        plotWaveform();
+        plotSpectrum();
       } catch (err) {
         statusLabel.textContent = 'Failed to load audio: ' + err.message;
       }
     }
 
     async function loadAudioFromFile(file) {
-      stopPlayback();
-      audioBuffer = null;
-      waveformInitialised = false;
-      spectrumInitialised = false;
-      setTransportEnabled(false);
+      resetState();
       statusLabel.textContent = 'Loading audio...';
 
       try {
         const arrayBuffer = await file.arrayBuffer();
         audioBuffer = await getAudioContext().decodeAudioData(arrayBuffer);
-        statusLabel.textContent = 'Audio loaded — ' + audioBuffer.duration.toFixed(1) + 's, ' + audioBuffer.sampleRate + ' Hz, ' + audioBuffer.numberOfChannels + ' ch';
+        processAudio(audioBuffer);
         setTransportEnabled(true);
-        plotWaveform(audioBuffer);
-        plotSpectrum(audioBuffer);
+        plotWaveform();
+        plotSpectrum();
       } catch (err) {
         statusLabel.textContent = 'Failed to load audio: ' + err.message;
       }
@@ -499,14 +623,12 @@
 
     function startAnimationLoop() {
       function tick() {
-        if (!isPlaying || isPaused || !audioBuffer) {
+        if (!isPlaying || isPaused || !originalSamples) {
           return;
         }
-        const ctx = getAudioContext();
-        const elapsed = ctx.currentTime - playbackStartTime;
-        const sampleOffset = Math.floor(elapsed * audioBuffer.sampleRate);
-        plotWaveform(audioBuffer, sampleOffset);
-        plotSpectrum(audioBuffer, sampleOffset);
+        const sampleOffset = getCurrentPlaybackSampleOffset();
+        plotWaveform(sampleOffset);
+        plotSpectrum(sampleOffset);
         animFrameId = requestAnimationFrame(tick);
       }
       animFrameId = requestAnimationFrame(tick);
@@ -533,16 +655,25 @@
         return;
       }
       stopPlayback();
+      // create a new buffer with only the processed (capped) portion
+      const playbackBuffer = ctx.createBuffer(1, processedLength, sampleRate);
+      playbackBuffer.getChannelData(0).set(originalSamples);
       sourceNode = ctx.createBufferSource();
-      sourceNode.buffer = audioBuffer;
+      sourceNode.buffer = playbackBuffer;
+      currentPlaybackRate = parseFloat(playbackRateSelect.value);
+      sourceNode.playbackRate.value = currentPlaybackRate;
       sourceNode.connect(ctx.destination);
       sourceNode.onended = function () {
         isPlaying = false;
         isPaused = false;
         sourceNode = null;
+        playbackSampleOffset = 0;
+        playbackStartTime = 0;
         stopAnimationLoop();
+        resetPlaybackView();
         updateTransportState();
       };
+      playbackSampleOffset = 0;
       playbackStartTime = ctx.currentTime;
       sourceNode.start();
       isPlaying = true;
@@ -551,20 +682,18 @@
       startAnimationLoop();
     }
 
-    function pausePlayback() {
-      if (!isPlaying) {
+    function togglePlayback() {
+      if (!audioBuffer) {
+        return;
+      }
+      if (!isPlaying || isPaused) {
+        startPlayback();
         return;
       }
       const ctx = getAudioContext();
-      if (isPaused) {
-        ctx.resume();
-        isPaused = false;
-        startAnimationLoop();
-      } else {
-        ctx.suspend();
-        isPaused = true;
-        stopAnimationLoop();
-      }
+      ctx.suspend();
+      isPaused = true;
+      stopAnimationLoop();
       updateTransportState();
     }
 
@@ -580,29 +709,46 @@
       }
       isPlaying = false;
       isPaused = false;
+      playbackSampleOffset = 0;
+      playbackStartTime = 0;
+      currentPlaybackRate = parseFloat(playbackRateSelect.value);
+      resetPlaybackView();
       updateTransportState();
     }
 
     audioSelect.addEventListener('change', function () {
       if (this.value === 'custom') {
         audioPicker.style.display = '';
+        updateAudioCredit('custom');
         audioPicker.click();
       } else {
         audioPicker.style.display = 'none';
+        updateAudioCredit(this.value);
         loadAudioFromUrl(this.value);
       }
     });
 
     audioPicker.addEventListener('change', function () {
       if (this.files.length > 0) {
+        updateAudioCredit('custom', this.files[0].name);
         loadAudioFromFile(this.files[0]);
       }
     });
 
-    playBtn.addEventListener('click', startPlayback);
-    pauseBtn.addEventListener('click', pausePlayback);
+    playBtn.addEventListener('click', togglePlayback);
     stopBtn.addEventListener('click', stopPlayback);
 
+    playbackRateSelect.addEventListener('change', function () {
+      const nextRate = parseFloat(this.value);
+      if (sourceNode) {
+        syncPlaybackTimeline(nextRate);
+        sourceNode.playbackRate.value = nextRate;
+      } else {
+        currentPlaybackRate = nextRate;
+      }
+    });
+
+    updateAudioCredit(audioSelect.value);
     loadAudioFromUrl(audioSelect.value);
   </script>
 
