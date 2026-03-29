@@ -318,24 +318,32 @@
     // 8192 gives ~1 Hz resolution at 44100 Hz sample rate (44100 / 8192 ≈ 5.4 Hz per bin)
     const FFT_SIZE = 8192;
 
-    function plotSpectrum(buffer) {
+    let spectrumInitialised = false;
+
+    function plotSpectrum(buffer, sampleOffset) {
       const samples = buffer.getChannelData(0);
-      const N = Math.min(FFT_SIZE, samples.length);
+      const offset = sampleOffset || 0;
+      const end = Math.min(offset + FFT_SIZE, samples.length);
+      const N = end - offset;
+
+      if (N < FFT_SIZE) {
+        return;
+      }
 
       const complexSamples = [];
-      for (let i = 0; i < N; i++) {
+      for (let i = offset; i < end; i++) {
         complexSamples.push(new Complex(samples[i]));
       }
 
       const spectrum = fft(complexSamples);
       // only show the first half (up to Nyquist: sampleRate / 2),
       // the second half is a mirror for real signals
-      const halfN = N / 2;
+      const halfN = FFT_SIZE / 2;
       const freqs = [];
       const magnitudes = [];
 
       for (let k = 0; k < halfN; k++) {
-        freqs.push(k * buffer.sampleRate / N);
+        freqs.push(k * buffer.sampleRate / FFT_SIZE);
         const mag = Math.sqrt(spectrum[k].re * spectrum[k].re + spectrum[k].im * spectrum[k].im);
         // use log scale so we can see the smaller components
         // (same approach as blurrier's frequency map visualization)
@@ -352,11 +360,16 @@
       const layout = {
         title: 'Frequency Spectrum',
         xaxis: { title: 'Frequency (Hz)' },
-        yaxis: { title: 'Magnitude' },
+        yaxis: { title: 'Magnitude (dB)', range: [0, 150], fixedrange: true },
         margin: { t: 40, r: 20, b: 40, l: 50 },
       };
 
-      Plotly.newPlot('spectrumPlot', [trace], layout, { staticPlot: true });
+      if (!spectrumInitialised) {
+        Plotly.newPlot('spectrumPlot', [trace], layout, { staticPlot: true });
+        spectrumInitialised = true;
+      } else {
+        Plotly.react('spectrumPlot', [trace], layout);
+      }
     }
 
     let audioCtx = null;
@@ -364,6 +377,8 @@
     let sourceNode = null;
     let isPlaying = false;
     let isPaused = false;
+    let playbackStartTime = 0;
+    let animFrameId = null;
 
     function getAudioContext() {
       if (!audioCtx) {
@@ -388,6 +403,7 @@
     async function loadAudioFromUrl(url) {
       stopPlayback();
       audioBuffer = null;
+      spectrumInitialised = false;
       setTransportEnabled(false);
       statusLabel.textContent = 'Loading audio...';
 
@@ -406,6 +422,7 @@
     async function loadAudioFromFile(file) {
       stopPlayback();
       audioBuffer = null;
+      spectrumInitialised = false;
       setTransportEnabled(false);
       statusLabel.textContent = 'Loading audio...';
 
@@ -420,14 +437,38 @@
       }
     }
 
+    function startAnimationLoop() {
+      function tick() {
+        if (!isPlaying || isPaused || !audioBuffer) {
+          return;
+        }
+        const ctx = getAudioContext();
+        const elapsed = ctx.currentTime - playbackStartTime;
+        const sampleOffset = Math.floor(elapsed * audioBuffer.sampleRate);
+        plotSpectrum(audioBuffer, sampleOffset);
+        animFrameId = requestAnimationFrame(tick);
+      }
+      animFrameId = requestAnimationFrame(tick);
+    }
+
+    function stopAnimationLoop() {
+      if (animFrameId) {
+        cancelAnimationFrame(animFrameId);
+        animFrameId = null;
+      }
+    }
+
     function startPlayback() {
-      if (!audioBuffer) return;
+      if (!audioBuffer) {
+        return;
+      }
       const ctx = getAudioContext();
       if (isPaused) {
         ctx.resume();
         isPaused = false;
         isPlaying = true;
         updateTransportState();
+        startAnimationLoop();
         return;
       }
       stopPlayback();
@@ -438,28 +479,36 @@
         isPlaying = false;
         isPaused = false;
         sourceNode = null;
+        stopAnimationLoop();
         updateTransportState();
       };
+      playbackStartTime = ctx.currentTime;
       sourceNode.start();
       isPlaying = true;
       isPaused = false;
       updateTransportState();
+      startAnimationLoop();
     }
 
     function pausePlayback() {
-      if (!isPlaying) return;
+      if (!isPlaying) {
+        return;
+      }
       const ctx = getAudioContext();
       if (isPaused) {
         ctx.resume();
         isPaused = false;
+        startAnimationLoop();
       } else {
         ctx.suspend();
         isPaused = true;
+        stopAnimationLoop();
       }
       updateTransportState();
     }
 
     function stopPlayback() {
+      stopAnimationLoop();
       if (sourceNode) {
         try { sourceNode.stop(); } catch (e) {}
         sourceNode.disconnect();
