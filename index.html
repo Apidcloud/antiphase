@@ -108,8 +108,22 @@
 
     .transport-buttons {
       display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
       gap: 8px;
       margin-top: 10px;
+    }
+
+    .waveform-zoom-control {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: #444;
+      font-size: 13px;
+    }
+
+    .waveform-zoom-control input[type="range"] {
+      width: 120px;
     }
 
     .volume-warning {
@@ -240,6 +254,10 @@
           <div class="transport-buttons">
             <button id="playBtn" disabled>▶ Play</button>
             <button id="stopBtn" disabled>⏹ Stop</button>
+            <label class="waveform-zoom-control" for="waveformZoom">
+              <span>Waveform Zoom</span>
+              <input id="waveformZoom" type="range" min="0" max="3" step="1" value="2" />
+            </label>
             <select id="playbackRate">
               <option value="0.25">0.25x</option>
               <option value="0.5" selected>0.5x</option>
@@ -262,6 +280,7 @@
     const playBtn = document.getElementById('playBtn');
     const stopBtn = document.getElementById('stopBtn');
     const statusLabel = document.getElementById('statusLabel');
+    const waveformZoomSlider = document.getElementById('waveformZoom');
     const playbackRateSelect = document.getElementById('playbackRate');
     const audioCredit = document.getElementById('audioCredit');
 
@@ -360,8 +379,14 @@
     // original + phase-shifted inverse)
     const MAX_FFT_SAMPLES = 131072;
 
-    // display window for the waveform plot (subset of the full buffer)
-    const DISPLAY_WINDOW = 8192;
+    const SPECTRUM_DISPLAY_WINDOW = 8192;
+    const waveformZoomLevels = [
+      { label: 'Wide', window: 8192 },
+      { label: 'Medium', window: 4096 },
+      { label: 'Close', window: 2048 },
+      { label: 'Very Close', window: 1024 },
+    ];
+    let waveformDisplayWindow = waveformZoomLevels[parseInt(waveformZoomSlider.value, 10)].window;
 
     let originalSamples = null;
     let inverseSamples = null;
@@ -418,7 +443,7 @@
 
     function plotWaveform(sampleOffset) {
       const offset = sampleOffset || 0;
-      const end = Math.min(offset + DISPLAY_WINDOW, processedLength);
+      const end = Math.min(offset + waveformDisplayWindow, processedLength);
       const N = end - offset;
 
       if (N <= 0) {
@@ -458,7 +483,7 @@
 
     function plotSpectrum(sampleOffset) {
       const offset = sampleOffset || 0;
-      const end = Math.min(offset + DISPLAY_WINDOW, processedLength);
+      const end = Math.min(offset + SPECTRUM_DISPLAY_WINDOW, processedLength);
       const N = end - offset;
 
       if (N <= 0) {
@@ -470,20 +495,20 @@
         complexSamples.push(new Complex(originalSamples[i]));
       }
 
-      // pad to DISPLAY_WINDOW if needed
-      while (complexSamples.length < DISPLAY_WINDOW) {
+      // pad to the FFT window size if needed
+      while (complexSamples.length < SPECTRUM_DISPLAY_WINDOW) {
         complexSamples.push(new Complex(0));
       }
 
       const windowSpectrum = fft(complexSamples);
       // only show the first half (up to Nyquist: sampleRate / 2),
       // the second half is a mirror for real signals
-      const halfN = DISPLAY_WINDOW / 2;
+      const halfN = SPECTRUM_DISPLAY_WINDOW / 2;
       const freqs = [];
       const magnitudes = [];
 
       for (let k = 0; k < halfN; k++) {
-        freqs.push(k * sampleRate / DISPLAY_WINDOW);
+        freqs.push(k * sampleRate / SPECTRUM_DISPLAY_WINDOW);
         const mag = Math.sqrt(windowSpectrum[k].re * windowSpectrum[k].re + windowSpectrum[k].im * windowSpectrum[k].im);
         // use log scale so we can see the smaller components
         // (same approach as blurrier's frequency map visualization)
@@ -554,6 +579,18 @@
       const elapsed = now - playbackStartTime;
       const advancedSamples = Math.floor(elapsed * sampleRate * currentPlaybackRate);
       return Math.min(processedLength, playbackSampleOffset + advancedSamples);
+    }
+
+    function getCurrentViewOffset() {
+      if (isPlaying) {
+        return getCurrentPlaybackSampleOffset();
+      }
+      return 0;
+    }
+
+    function updateWaveformZoom() {
+      const zoomLevel = waveformZoomLevels[parseInt(waveformZoomSlider.value, 10)];
+      waveformDisplayWindow = zoomLevel.window;
     }
 
     function syncPlaybackTimeline(nextRate, now = getAudioContext().currentTime) {
@@ -748,6 +785,15 @@
       }
     });
 
+    waveformZoomSlider.addEventListener('input', function () {
+      updateWaveformZoom();
+      if (!originalSamples) {
+        return;
+      }
+      plotWaveform(getCurrentViewOffset());
+    });
+
+    updateWaveformZoom();
     updateAudioCredit(audioSelect.value);
     loadAudioFromUrl(audioSelect.value);
   </script>
