@@ -232,6 +232,87 @@
     const stopBtn = document.getElementById('stopBtn');
     const statusLabel = document.getElementById('statusLabel');
 
+    class Complex {
+      constructor(re, im = 0) {
+        this.re = re;
+        this.im = im;
+      }
+
+      add(other) {
+        return new Complex(this.re + other.re, this.im + other.im);
+      }
+
+      sub(other) {
+        return new Complex(this.re - other.re, this.im - other.im);
+      }
+
+      // (a + bi) * (c + di) = (ac - bd) + (ad + bc)i
+      mul(other) {
+        return new Complex(
+          this.re * other.re - this.im * other.im,
+          this.re * other.im + this.im * other.re,
+        );
+      }
+    }
+
+    // FFT (O(N log N))
+    // because they are periodic, we can just calculate the 1st half
+    // let
+    // N: total number of samples in the current recursive iteration 
+    // evens: even-indexed samples
+    // odds: odd-indexed samples
+    // k: current frequency bin index (0..N/2 - 1)
+    // theta: (2 * π * k) / N, representing the phase rotation
+    // twiddle: e^(-i * theta) * odds[k], representing the shifted odd component
+    // with the butterfly/symmetry relationship:
+    // results[k] = evens[k] + twiddle
+    // results[k + N/2] = evens[k] - twiddle
+    function fft(samples) {
+      const N = samples.length;
+      if (N <= 1) {
+        return samples;
+      }
+
+      const evenSamples = [];
+      const oddSamples = [];
+      for (let n = 0; n < N; n++) {
+        if ((n & 1) === 0) {
+          evenSamples.push(samples[n]);
+        } else {
+          oddSamples.push(samples[n]);
+        }
+      }
+
+      const evens = fft(evenSamples);
+      const odds = fft(oddSamples);
+      
+      const results = new Array(N);
+      for (let k = 0; k < N/2; k++) {
+        const theta = (2 * Math.PI * k) / N;
+        // rotate the odd to align with the even results
+        const twiddle = new Complex(Math.cos(-theta), Math.sin(-theta)).mul(odds[k]);
+        
+        results[k] = evens[k].add(twiddle);
+        results[k + N/2] = evens[k].sub(twiddle);
+      }
+
+      return results;
+    }
+
+    // the concept here is the same as naiveIDFT: flip the sign for im and divide by N
+    // let
+    // N: total number of samples
+    // X[k]: the k-th frequency bin (Input)
+    // x[n]: the n-th sample of the reconstructed signal (Output)
+    // conjugate each X[k], apply forward FFT, then conjugate and scale by 1/N
+    function fftInverse(samples) {
+      const N = samples.length;
+      // conjugate, fft, then conjugate and scale
+      const conjugated = samples.map(c => new Complex(c.re, -c.im));
+      const transformed = fft(conjugated);
+      return transformed.map(c => new Complex(c.re / N, -c.im / N));
+    }
+
     let audioCtx = null;
     let audioBuffer = null;
     let sourceNode = null;
