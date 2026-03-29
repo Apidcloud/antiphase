@@ -220,6 +220,7 @@
           <p class="volume-warning">⚠ Lower your volume before playing. Some audio files (e.g., raw sine sweeps) can be harsh at high volume.</p>
           <p id="statusLabel">Loading audio...</p>
         </div>
+        <div id="spectrumPlot"></div>
       </div>
     </div>
   </div>
@@ -313,6 +314,51 @@
       return transformed.map(c => new Complex(c.re / N, -c.im / N));
     }
 
+    // must be power of 2 for the radix-2 FFT (Cooley-Tukey)
+    // 8192 gives ~1 Hz resolution at 44100 Hz sample rate (44100 / 8192 ≈ 5.4 Hz per bin)
+    const FFT_SIZE = 8192;
+
+    function plotSpectrum(buffer) {
+      const samples = buffer.getChannelData(0);
+      const N = Math.min(FFT_SIZE, samples.length);
+
+      const complexSamples = [];
+      for (let i = 0; i < N; i++) {
+        complexSamples.push(new Complex(samples[i]));
+      }
+
+      const spectrum = fft(complexSamples);
+      // only show the first half (up to Nyquist: sampleRate / 2),
+      // the second half is a mirror for real signals
+      const halfN = N / 2;
+      const freqs = [];
+      const magnitudes = [];
+
+      for (let k = 0; k < halfN; k++) {
+        freqs.push(k * buffer.sampleRate / N);
+        const mag = Math.sqrt(spectrum[k].re * spectrum[k].re + spectrum[k].im * spectrum[k].im);
+        // use log scale so we can see the smaller components
+        // (same approach as blurrier's frequency map visualization)
+        magnitudes.push(20 * Math.log1p(mag));
+      }
+
+      const trace = {
+        x: freqs,
+        y: magnitudes,
+        mode: 'lines',
+        line: { color: '#4983db' },
+      };
+
+      const layout = {
+        title: 'Frequency Spectrum',
+        xaxis: { title: 'Frequency (Hz)' },
+        yaxis: { title: 'Magnitude' },
+        margin: { t: 40, r: 20, b: 40, l: 50 },
+      };
+
+      Plotly.newPlot('spectrumPlot', [trace], layout, { staticPlot: true });
+    }
+
     let audioCtx = null;
     let audioBuffer = null;
     let sourceNode = null;
@@ -351,6 +397,7 @@
         audioBuffer = await getAudioContext().decodeAudioData(arrayBuffer);
         statusLabel.textContent = 'Audio loaded — ' + audioBuffer.duration.toFixed(1) + 's, ' + audioBuffer.sampleRate + ' Hz, ' + audioBuffer.numberOfChannels + ' ch';
         setTransportEnabled(true);
+        plotSpectrum(audioBuffer);
       } catch (err) {
         statusLabel.textContent = 'Failed to load audio: ' + err.message;
       }
@@ -367,6 +414,7 @@
         audioBuffer = await getAudioContext().decodeAudioData(arrayBuffer);
         statusLabel.textContent = 'Audio loaded — ' + audioBuffer.duration.toFixed(1) + 's, ' + audioBuffer.sampleRate + ' Hz, ' + audioBuffer.numberOfChannels + ' ch';
         setTransportEnabled(true);
+        plotSpectrum(audioBuffer);
       } catch (err) {
         statusLabel.textContent = 'Failed to load audio: ' + err.message;
       }
