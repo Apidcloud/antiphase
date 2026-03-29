@@ -124,6 +124,14 @@
       margin-top: 6px;
     }
 
+    #controls #waveformPlot,
+    #controls #spectrumPlot {
+      width: 100%;
+      max-width: 700px;
+      height: 250px;
+      margin: 10px auto;
+    }
+
     .item1 { grid-area: header; }
 
     .grid-container {
@@ -180,6 +188,11 @@
       .grid-container {
         padding: 5px;
       }
+
+      #controls #waveformPlot,
+      #controls #spectrumPlot {
+        height: 200px;
+      }
     }
   </style>
 </head>
@@ -220,6 +233,7 @@
           <p class="volume-warning">⚠ Lower your volume before playing. Some audio files (e.g., raw sine sweeps) can be harsh at high volume.</p>
           <p id="statusLabel">Loading audio...</p>
         </div>
+        <div id="waveformPlot"></div>
         <div id="spectrumPlot"></div>
       </div>
     </div>
@@ -318,7 +332,48 @@
     // 8192 gives ~1 Hz resolution at 44100 Hz sample rate (44100 / 8192 ≈ 5.4 Hz per bin)
     const FFT_SIZE = 8192;
 
+    let waveformInitialised = false;
     let spectrumInitialised = false;
+
+    function plotWaveform(buffer, sampleOffset) {
+      const samples = buffer.getChannelData(0);
+      const offset = sampleOffset || 0;
+      const end = Math.min(offset + FFT_SIZE, samples.length);
+      const N = end - offset;
+
+      if (N < FFT_SIZE) {
+        return;
+      }
+
+      const theta = [];
+      const amplitudes = [];
+      for (let i = 0; i < N; i++) {
+        theta.push((2 * Math.PI * i) / N);
+        amplitudes.push(samples[offset + i]);
+      }
+
+      const trace = {
+        x: theta,
+        y: amplitudes,
+        mode: 'lines',
+        line: { color: '#4983db' },
+      };
+
+      const layout = {
+        title: 'Waveform',
+        xaxis: { title: 'θ (radians)', range: [0, 2 * Math.PI], fixedrange: true },
+        yaxis: { title: 'Amplitude', range: [-1, 1], fixedrange: true },
+        margin: { t: 30, r: 15, b: 35, l: 40 },
+        autosize: true,
+      };
+
+      if (!waveformInitialised) {
+        Plotly.newPlot('waveformPlot', [trace], layout, { staticPlot: true, responsive: true });
+        waveformInitialised = true;
+      } else {
+        Plotly.react('waveformPlot', [trace], layout);
+      }
+    }
 
     function plotSpectrum(buffer, sampleOffset) {
       const samples = buffer.getChannelData(0);
@@ -361,11 +416,12 @@
         title: 'Frequency Spectrum',
         xaxis: { title: 'Frequency (Hz)' },
         yaxis: { title: 'Magnitude (dB)', range: [0, 150], fixedrange: true },
-        margin: { t: 40, r: 20, b: 40, l: 50 },
+        margin: { t: 30, r: 15, b: 35, l: 40 },
+        autosize: true,
       };
 
       if (!spectrumInitialised) {
-        Plotly.newPlot('spectrumPlot', [trace], layout, { staticPlot: true });
+        Plotly.newPlot('spectrumPlot', [trace], layout, { staticPlot: true, responsive: true });
         spectrumInitialised = true;
       } else {
         Plotly.react('spectrumPlot', [trace], layout);
@@ -403,6 +459,7 @@
     async function loadAudioFromUrl(url) {
       stopPlayback();
       audioBuffer = null;
+      waveformInitialised = false;
       spectrumInitialised = false;
       setTransportEnabled(false);
       statusLabel.textContent = 'Loading audio...';
@@ -413,6 +470,7 @@
         audioBuffer = await getAudioContext().decodeAudioData(arrayBuffer);
         statusLabel.textContent = 'Audio loaded — ' + audioBuffer.duration.toFixed(1) + 's, ' + audioBuffer.sampleRate + ' Hz, ' + audioBuffer.numberOfChannels + ' ch';
         setTransportEnabled(true);
+        plotWaveform(audioBuffer);
         plotSpectrum(audioBuffer);
       } catch (err) {
         statusLabel.textContent = 'Failed to load audio: ' + err.message;
@@ -422,6 +480,7 @@
     async function loadAudioFromFile(file) {
       stopPlayback();
       audioBuffer = null;
+      waveformInitialised = false;
       spectrumInitialised = false;
       setTransportEnabled(false);
       statusLabel.textContent = 'Loading audio...';
@@ -431,6 +490,7 @@
         audioBuffer = await getAudioContext().decodeAudioData(arrayBuffer);
         statusLabel.textContent = 'Audio loaded — ' + audioBuffer.duration.toFixed(1) + 's, ' + audioBuffer.sampleRate + ' Hz, ' + audioBuffer.numberOfChannels + ' ch';
         setTransportEnabled(true);
+        plotWaveform(audioBuffer);
         plotSpectrum(audioBuffer);
       } catch (err) {
         statusLabel.textContent = 'Failed to load audio: ' + err.message;
@@ -445,6 +505,7 @@
         const ctx = getAudioContext();
         const elapsed = ctx.currentTime - playbackStartTime;
         const sampleOffset = Math.floor(elapsed * audioBuffer.sampleRate);
+        plotWaveform(audioBuffer, sampleOffset);
         plotSpectrum(audioBuffer, sampleOffset);
         animFrameId = requestAnimationFrame(tick);
       }
