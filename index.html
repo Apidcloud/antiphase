@@ -82,6 +82,48 @@
       margin: 0;
     }
 
+    select {
+      font-size: 16px;
+      padding: 6px 8px;
+    }
+
+    select,
+    input[type="file"] {
+      max-width: 100%;
+    }
+
+    button {
+      font-size: 16px;
+      padding: 8px 14px;
+      border: 1px solid #4983db;
+      background: #4983db;
+      color: #fff;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+
+    .transport-buttons {
+      display: inline-flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .volume-warning {
+      color: #c00;
+      font-size: 13px;
+      margin-top: 8px;
+    }
+
+    #statusLabel {
+      color: #666;
+      font-size: 13px;
+      margin-top: 6px;
+    }
+
     .item1 { grid-area: header; }
 
     .grid-container {
@@ -169,9 +211,161 @@
           </select>
           <input type="file" id="audioPicker" accept="audio/wav,audio/mpeg,audio/ogg,audio/flac,audio/aac,audio/mp4" style="display: none;" />
         </div>
+        <div>
+          <div class="transport-buttons">
+            <button id="playBtn" disabled>▶ Play</button>
+            <button id="pauseBtn" disabled>⏸ Pause</button>
+            <button id="stopBtn" disabled>⏹ Stop</button>
+          </div>
+          <p class="volume-warning">⚠ Lower your volume before playing. Some audio files (e.g., raw sine sweeps) can be harsh at high volume.</p>
+          <p id="statusLabel">Loading audio...</p>
+        </div>
       </div>
     </div>
   </div>
+
+  <script>
+    const audioSelect = document.getElementById('audioSelect');
+    const audioPicker = document.getElementById('audioPicker');
+    const playBtn = document.getElementById('playBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const statusLabel = document.getElementById('statusLabel');
+
+    let audioCtx = null;
+    let audioBuffer = null;
+    let sourceNode = null;
+    let isPlaying = false;
+    let isPaused = false;
+
+    function getAudioContext() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      return audioCtx;
+    }
+
+    function setTransportEnabled(enabled) {
+      playBtn.disabled = !enabled;
+      pauseBtn.disabled = true;
+      stopBtn.disabled = true;
+    }
+
+    function updateTransportState() {
+      playBtn.disabled = !audioBuffer || (isPlaying && !isPaused);
+      pauseBtn.disabled = !isPlaying;
+      stopBtn.disabled = !isPlaying;
+      pauseBtn.textContent = isPaused ? '▶ Resume' : '⏸ Pause';
+    }
+
+    async function loadAudioFromUrl(url) {
+      stopPlayback();
+      audioBuffer = null;
+      setTransportEnabled(false);
+      statusLabel.textContent = 'Loading audio...';
+
+      try {
+        const response = await fetch(url);
+        const arrayBuffer = await response.arrayBuffer();
+        audioBuffer = await getAudioContext().decodeAudioData(arrayBuffer);
+        statusLabel.textContent = 'Audio loaded — ' + audioBuffer.duration.toFixed(1) + 's, ' + audioBuffer.sampleRate + ' Hz, ' + audioBuffer.numberOfChannels + ' ch';
+        setTransportEnabled(true);
+      } catch (err) {
+        statusLabel.textContent = 'Failed to load audio: ' + err.message;
+      }
+    }
+
+    async function loadAudioFromFile(file) {
+      stopPlayback();
+      audioBuffer = null;
+      setTransportEnabled(false);
+      statusLabel.textContent = 'Loading audio...';
+
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        audioBuffer = await getAudioContext().decodeAudioData(arrayBuffer);
+        statusLabel.textContent = 'Audio loaded — ' + audioBuffer.duration.toFixed(1) + 's, ' + audioBuffer.sampleRate + ' Hz, ' + audioBuffer.numberOfChannels + ' ch';
+        setTransportEnabled(true);
+      } catch (err) {
+        statusLabel.textContent = 'Failed to load audio: ' + err.message;
+      }
+    }
+
+    function startPlayback() {
+      if (!audioBuffer) return;
+      const ctx = getAudioContext();
+      if (isPaused) {
+        ctx.resume();
+        isPaused = false;
+        isPlaying = true;
+        updateTransportState();
+        return;
+      }
+      stopPlayback();
+      sourceNode = ctx.createBufferSource();
+      sourceNode.buffer = audioBuffer;
+      sourceNode.connect(ctx.destination);
+      sourceNode.onended = function () {
+        isPlaying = false;
+        isPaused = false;
+        sourceNode = null;
+        updateTransportState();
+      };
+      sourceNode.start();
+      isPlaying = true;
+      isPaused = false;
+      updateTransportState();
+    }
+
+    function pausePlayback() {
+      if (!isPlaying) return;
+      const ctx = getAudioContext();
+      if (isPaused) {
+        ctx.resume();
+        isPaused = false;
+      } else {
+        ctx.suspend();
+        isPaused = true;
+      }
+      updateTransportState();
+    }
+
+    function stopPlayback() {
+      if (sourceNode) {
+        try { sourceNode.stop(); } catch (e) {}
+        sourceNode.disconnect();
+        sourceNode = null;
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      isPlaying = false;
+      isPaused = false;
+      updateTransportState();
+    }
+
+    audioSelect.addEventListener('change', function () {
+      if (this.value === 'custom') {
+        audioPicker.style.display = '';
+        audioPicker.click();
+      } else {
+        audioPicker.style.display = 'none';
+        loadAudioFromUrl(this.value);
+      }
+    });
+
+    audioPicker.addEventListener('change', function () {
+      if (this.files.length > 0) {
+        loadAudioFromFile(this.files[0]);
+      }
+    });
+
+    playBtn.addEventListener('click', startPlayback);
+    pauseBtn.addEventListener('click', pausePlayback);
+    stopBtn.addEventListener('click', stopPlayback);
+
+    loadAudioFromUrl(audioSelect.value);
+  </script>
 
 </body>
 </html>
