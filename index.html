@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AntiPhase - Sound Destructive Interference with Fourier</title>
+  <title>AntiPhase - Sound Destructive Interference with Fourier and Hilbert Transforms</title>
   <script src="https://cdn.plot.ly/plotly-1.35.2.min.js"></script>
   <style>
     body, html {
@@ -17,6 +17,13 @@
 
     #pageTitle {
       margin-left: 20px;
+    }
+
+    .project-summary {
+      max-width: 600px;
+      margin: 0 auto;
+      color: #444;
+      line-height: 1.5;
     }
 
     #credits {
@@ -99,6 +106,8 @@
       background: #4983db;
       color: #fff;
       cursor: pointer;
+      min-width: 120px;
+      height: 40px;
     }
 
     button:disabled {
@@ -114,16 +123,90 @@
       margin-top: 10px;
     }
 
-    .waveform-zoom-control {
+    .waveform-zoom-control,
+    .playback-speed-control {
       display: inline-flex;
       align-items: center;
       gap: 8px;
       color: #444;
       font-size: 13px;
+      margin-top: 8px;
     }
 
-    .waveform-zoom-control input[type="range"] {
-      width: 120px;
+    .waveform-zoom-control span,
+    .phase-slider-group span {
+      display: inline-block;
+      min-width: 100px;
+    }
+
+    .waveform-zoom-control input[type="range"],
+    .phase-slider-group input[type="range"] {
+      width: 220px;
+    }
+
+    .phase-controls {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      max-width: 700px;
+      box-sizing: border-box;
+      color: #444;
+      font-size: 13px;
+    }
+
+    .phase-controls.is-disabled {
+      opacity: 0.4;
+    }
+
+    #controls > .phase-controls {
+      margin: 10px auto;
+    }
+
+    .phase-slider-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      margin: 10px 0 8px;
+    }
+
+    .phase-slider-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .phase-angle-readout {
+      font-weight: 600;
+      color: #222;
+      display: inline-flex;
+      justify-content: center;
+      align-items: baseline;
+      gap: 4px;
+    }
+
+    .phase-angle-readout #phaseRadians {
+      display: inline-block;
+      min-width: 75px;
+      text-align: right;
+    }
+
+    .phase-angle-readout #phaseDegrees {
+      display: inline-block;
+      min-width: 50px;
+      text-align: left;
+    }
+
+    .phase-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .phase-toggle input {
+      margin: 0;
     }
 
     .volume-warning {
@@ -133,7 +216,7 @@
     }
 
     .audio-credit {
-      margin: 8px 0 0;
+      margin: 6px 0 0 !important;
       font-size: 13px;
       color: #666;
     }
@@ -146,7 +229,7 @@
     #statusLabel {
       color: #666;
       font-size: 13px;
-      margin-top: 6px;
+      margin-top: 6px !important;
     }
 
     #controls #waveformPlot,
@@ -195,7 +278,7 @@
       }
     }
 
-    @media (max-width: 600px) {
+    @media (max-width: 900px) {
       #credits {
         position: static;
         text-align: center;
@@ -205,7 +288,9 @@
       #pageTitle {
         margin-left: 0;
       }
+    }
 
+    @media (max-width: 600px) {
       #controls > div {
         margin: 10px 5px;
       }
@@ -216,7 +301,7 @@
 
       #controls #waveformPlot,
       #controls #spectrumPlot {
-        height: 200px;
+        height: 250px;
       }
     }
   </style>
@@ -233,7 +318,8 @@
 
   <div class="grid-container">
     <div class="item1">
-      <h1 id="pageTitle">AntiPhase - Sound Destructive Interference with Fourier</h1>
+      <h1 id="pageTitle">AntiPhase - Sound Destructive Interference<br>with Fourier and Hilbert Transforms</h1>
+      <p class="project-summary">Sound is produced by oscillation, e.g., a speaker cone pushing and pulling air back and forth, and, inversely (😄), no oscillation results in silence. To then cancel a sound out, there needs to be a way to cause no oscillation. Specifically, inverting the waveform (rotating it 180°) turns every push into a pull and vice versa. This is known as Destructive Interference, an emergent property of waves, and the same principle behind noise-cancelling headphones. At 0° (no rotation; same waveform playing twice, in sync), the waves reinforce each other instead (i.e., pulling becomes 2x the pull, and pushing becomes 2x the push), causing what is known as Constructive Interference. Together these two properties are known as Wave Interference. Drag the Phase Shift knob to see the original, the copy, and the resulting waveforms. Apply it to hear the effects of it in real time.</p>
 
       <div id="credits">
         <p>Inspired by <a href="https://x.com/kyndinfo" target="_blank">kyndinfo</a>'s articles on <a href="https://kyndinfo.notion.site/Fourier-Series-caa91c112da043888cbe45f18392caff" target="_blank">Fourier Series</a> and <a href="https://kyndinfo.notion.site/Sound-visualization-c6b25aa7a81f47adabd2c7aab3ce501f" target="_blank">Sound Visualization</a></p>
@@ -247,26 +333,52 @@
             <option value="example-audio/265445__djfroyd__sine-wave-in-c-minor.wav" selected>Sine Wave in C Minor</option>
             <option value="custom">Choose your own file...</option>
           </select>
-          <input type="file" id="audioPicker" accept="audio/wav,audio/mpeg,audio/ogg,audio/flac,audio/aac,audio/mp4" style="display: none;" />
+          <input type="file" id="audioPicker" accept=".wav,audio/wav" style="display: none;" />
           <p id="audioCredit" class="audio-credit"></p>
+          <p id="statusLabel">Loading audio...</p>
         </div>
         <div>
           <div class="transport-buttons">
             <button id="playBtn" disabled>▶ Play</button>
             <button id="stopBtn" disabled>⏹ Stop</button>
+          </div>
+          <p class="volume-warning">⚠ Lower your volume before playing. Some audio files can be harsh at high volume.</p>
+          <!--
+          <div>
+            <label class="playback-speed-control" for="playbackRate">
+              <span>Playback Speed</span>
+              <select id="playbackRate">
+                <option value="0.25">0.25x</option>
+                <option value="0.5">0.5x</option>
+                <option value="0.75">0.75x</option>
+                <option value="1" selected>1x</option>
+              </select>
+            </label>
+          </div>
+          -->
+          <div>
             <label class="waveform-zoom-control" for="waveformZoom">
               <span>Waveform Zoom</span>
               <input id="waveformZoom" type="range" min="0" max="3" step="1" value="2" />
             </label>
-            <select id="playbackRate">
-              <option value="0.25">0.25x</option>
-              <option value="0.5" selected>0.5x</option>
-              <option value="0.75">0.75x</option>
-              <option value="1">1x</option>
-            </select>
           </div>
-          <p class="volume-warning">⚠ Lower your volume before playing. Some audio files (e.g., raw sine sweeps) can be harsh at high volume.</p>
-          <p id="statusLabel">Loading audio...</p>
+        </div>
+        <div class="phase-controls is-disabled">
+          <div class="phase-slider-row">
+            <label class="phase-slider-group" for="phaseShift">
+              <span>Phase Shift (θ)</span>
+              <input id="phaseShift" type="range" min="-180" max="180" step="10" value="180" disabled />
+            </label>
+          </div>
+          <div>
+            <span class="phase-angle-readout"><span id="phaseRadians">π rad</span>=<span id="phaseDegrees">180°</span></span>
+          </div>
+          <div>
+            <label class="phase-toggle" for="applyShiftedCopy">
+              <input id="applyShiftedCopy" type="checkbox" disabled />
+              <span>Apply Phase-Shifted Copy (i.e., θ)</span>
+            </label>
+          </div>
         </div>
         <div id="waveformPlot"></div>
         <div id="spectrumPlot"></div>
@@ -281,7 +393,12 @@
     const stopBtn = document.getElementById('stopBtn');
     const statusLabel = document.getElementById('statusLabel');
     const waveformZoomSlider = document.getElementById('waveformZoom');
-    const playbackRateSelect = document.getElementById('playbackRate');
+    const phaseControls = document.querySelector('.phase-controls');
+    const phaseShiftSlider = document.getElementById('phaseShift');
+    const phaseRadiansEl = document.getElementById('phaseRadians');
+    const phaseDegreesEl = document.getElementById('phaseDegrees');
+    const applyShiftedCopyCheckbox = document.getElementById('applyShiftedCopy');
+    // const playbackRateSelect = document.getElementById('playbackRate');
     const audioCredit = document.getElementById('audioCredit');
 
     const audioCredits = {
@@ -387,12 +504,17 @@
       { label: 'Very Close', window: 1024 },
     ];
     let waveformDisplayWindow = waveformZoomLevels[parseInt(waveformZoomSlider.value, 10)].window;
+    let phaseDegrees = parseInt(phaseShiftSlider.value, 10);
+    let applyShiftedCopy = applyShiftedCopyCheckbox.checked;
 
     let originalSamples = null;
-    let inverseSamples = null;
-    let spectrum = null;
-    let processedLength = 0;
+    let hilbertSamples = null;
+    let shiftedSamples = null;
+    let mixedSamples = null;
+    let sampleCount = 0;
+    let fftLength = 0;
     let sampleRate = 0;
+    let mixedOutputGain = 1;
 
     let waveformInitialised = false;
     let spectrumInitialised = false;
@@ -405,45 +527,285 @@
       return p;
     }
 
+    function setPhaseControlsEnabled(enabled) {
+      phaseControls.classList.toggle('is-disabled', !enabled);
+      phaseShiftSlider.disabled = !enabled;
+      applyShiftedCopyCheckbox.disabled = !enabled;
+    }
+
+    function computeMixedOutputGain(samples) {
+      let peak = 0;
+      for (let i = 0; i < samples.length; i++) {
+        peak = Math.max(peak, Math.abs(samples[i]));
+      }
+      if (peak <= 1) {
+        return 1;
+      }
+      // leave ~0.18 dB of headroom to avoid distortion at the digital ceiling
+      return 0.98 / peak;
+    }
+
+    function getOutputGainValue() {
+      return applyShiftedCopy ? mixedOutputGain : 1;
+    }
+
+    function updateOutputGain() {
+      if (outputGainNode) {
+        outputGainNode.gain.value = getOutputGainValue();
+      }
+    }
+
+    function clearPhasePlaybackRefreshTimeout() {
+      if (phasePlaybackRefreshTimeoutId) {
+        clearTimeout(phasePlaybackRefreshTimeoutId);
+        phasePlaybackRefreshTimeoutId = null;
+      }
+    }
+
     function processAudio(buffer) {
       sampleRate = buffer.sampleRate;
       const raw = buffer.getChannelData(0);
-      const cappedLength = Math.min(raw.length, MAX_FFT_SAMPLES);
-      processedLength = nextPowerOf2(cappedLength);
+      sampleCount = Math.min(raw.length, MAX_FFT_SAMPLES);
+      fftLength = nextPowerOf2(sampleCount);
 
       // pad with zeros to the next power of 2
       const complexSamples = [];
-      for (let i = 0; i < processedLength; i++) {
-        complexSamples.push(new Complex(i < cappedLength ? raw[i] : 0));
+      for (let i = 0; i < fftLength; i++) {
+        // audio samples are real numbers so im is always 0 -- this is what gives
+        // the FFT output its conjugate symmetry (bin k mirrors bin N-k)
+        complexSamples.push(new Complex(i < sampleCount ? raw[i] : 0));
       }
 
       // FFT the entire (capped) signal
-      spectrum = fft(complexSamples);
+      const fullSpectrum = fft(complexSamples);
 
       // store original time-domain samples
-      originalSamples = new Float32Array(processedLength);
-      for (let i = 0; i < processedLength; i++) {
+      originalSamples = new Float32Array(sampleCount);
+      for (let i = 0; i < sampleCount; i++) {
         originalSamples[i] = complexSamples[i].re;
       }
 
-      // compute the inverse: multiply all frequency bins by Complex(-1, 0)
-      // this flips the phase of every component by π (e^(iπ) = -1)
-      const inverseSpectrum = spectrum.map(c => c.mul(new Complex(-1, 0)));
-      const inverseComplex = fftInverse(inverseSpectrum);
-
-      inverseSamples = new Float32Array(processedLength);
-      for (let i = 0; i < processedLength; i++) {
-        inverseSamples[i] = inverseComplex[i].re;
+      // To flip a signal by exactly 180 degrees you can just multiply every frequency bin
+      // by e^(iπ). Euler's formula gives us e^(iπ) = cos(π) + i*sin(π) = -1 + 0i,
+      // so in code that's just multiplying by Complex(-1, 0).
+      //
+      // But to rotate by an *arbitrary* angle we need a different trick.
+      // Why not just multiply every bin by e^(iθ) = Complex(cos(θ), sin(θ)),
+      // one might wonder?
+      //
+      // That only produces a real output when sin(θ) = 0 (θ = 0 or +-π), making
+      // the multiplier purely real (+1 or -1). At any other angle sin(θ) != 0,
+      // so the multiplier is complex, which breaks the conjugate symmetry that
+      // real signals have in the frequency domain. The inverse FFT would give
+      // complex samples, and that's not something you can play as audio.
+      //
+      // To understand how we can go around this, we first need to understand why
+      // real signals are symmetric (conjugate) in the frequency domain.
+      //
+      // Audio is a "real" signal: just plain amplitude values, no imaginary
+      // part (that's why we push Complex(sample, 0) above with im = 0).
+      //
+      // Each frequency component in a real signal is a cosine. Euler's formula
+      // tells us what the exponentials contain:
+      //
+      //   e^(iωt)  = cos(ωt) + i*sin(ωt)   (positive frequency, bin k)
+      //   e^(-iωt) = cos(ωt) - i*sin(ωt)   (negative frequency, bin N-k)
+      //
+      // If you add them, the i*sin terms cancel and you get 2*cos:
+      //
+      //   e^(iωt) + e^(-iωt) = cos + i*sin + cos - i*sin
+      //   i.e.,
+      //   e^(iωt) = cos(ωt) + i·sin(ωt) = 2*cos(ωt)
+      //
+      // Divide by 2 and you see that every cosine is really two exponentials:
+      //
+      //   cos(ωt) = (e^(iωt) + e^(-iωt)) / 2
+      //
+      // The positive and negative frequency halves mirror each other and their
+      // i*sin parts cancel out. That's what makes the spectrum symmetric
+      // (conjugate): the reconstructed signal has no imaginary part.
+      //
+      // Now the trick: if real => symmetric because im cancels out, then if we
+      // purposefully break the symmetry, the inverse FFT won't be "real" anymore.
+      // If it's not real, it's complex, meaning sin is back in the equation (pun
+      // intended). 
+      //
+      // Since sin is just cos rotated by 90 degrees, the imaginary part we
+      // get back is a copy of the original signal shifted by 90 degrees.
+      // That's the "Hilbert transform", and together they form the "analytic signal",
+      // as coined by Dennis Gabor in 1946 in his seminar work "Theory of Communication".
+      //
+      // To break the symmetry: zero out the negative frequencies. We double the
+      // positive frequencies to compensate for the lost energy.
+      // DC (bin 0) is the constant offset of the signal. It has no frequency,
+      // so there's no phase to rotate. Nyquist (bin N/2) is the highest
+      // frequency representable at this sample rate (2 samples per cycle).
+      // DC and Nyquist are the two boundary bins and do not have separate
+      // mirror partners, so we keep them as-is.
+      //
+      // With the original signal as our X-axis and the 90 degree twin as our Y-axis,
+      // we can blend them with cos(θ) and sin(θ) to reach any angle on the
+      // circle, while keeping the result "real".
+      const analyticSpectrum = fullSpectrum.map(function (c, index) {
+        if (index === 0 || index === fftLength / 2) {
+          // DC and Nyquist: keep as-is
+          return new Complex(c.re, c.im);
+        }
+        if (index < fftLength / 2) {
+          // positive frequencies: double, so we compensante the energy we zero out 
+          // on negative frequencies side. This way we maintain the same as the original.
+          return c.mul(new Complex(2, 0));
+        }
+        // negative frequencies: zero out
+        return new Complex(0, 0);
+      });
+      const analyticSignal = fftInverse(analyticSpectrum);
+      // extract just the imaginary part: the 90 degree shifted twin (Hilbert transform)
+      hilbertSamples = new Float32Array(sampleCount);
+      for (let i = 0; i < sampleCount; i++) {
+        hilbertSamples[i] = analyticSignal[i].im;
       }
+      updatePhaseShiftState();
+      updateOutputGain();
+      setPhaseControlsEnabled(true);
 
-      statusLabel.textContent = 'Audio processed — ' +
-        (processedLength / sampleRate).toFixed(1) + 's (' + processedLength + ' samples), ' +
+      statusLabel.textContent = 'Audio processed in ' +
+        (sampleCount / sampleRate).toFixed(1) + 's (' + sampleCount + ' samples), ' +
         sampleRate + ' Hz';
     }
 
+    function getPhaseRadians() {
+      return phaseDegrees * Math.PI / 180;
+    }
+
+    function formatPhaseRadians(theta) {
+      const specialAngles = [
+        { value: -Math.PI, label: '-π' },
+        { value: -Math.PI / 2, label: '-π/2' },
+        { value: 0, label: '0' },
+        { value: Math.PI / 2, label: 'π/2' },
+        { value: Math.PI, label: 'π' },
+      ];
+      for (const specialAngle of specialAngles) {
+        if (Math.abs(theta - specialAngle.value) < 0.0001) {
+          return specialAngle.label;
+        }
+      }
+      return theta.toFixed(2);
+    }
+
+    function updatePhaseReadout() {
+      const theta = getPhaseRadians();
+      phaseRadiansEl.textContent = formatPhaseRadians(theta) + ' rad';
+      phaseDegreesEl.textContent = phaseDegrees + '°';
+    }
+
+    function updatePhaseShiftState() {
+      updatePhaseReadout();
+      if (!originalSamples || !hilbertSamples) {
+        return;
+      }
+
+      // Blend the original (X-axis) and its 90 degree twin (Y-axis) to rotate by θ:
+      //   shifted = original*cos(θ) − hilbert*sin(θ)
+      // At θ=0 degrees this gives back the original; at θ=180 degrees it gives the inverse.
+      const theta = getPhaseRadians();
+      const cosTheta = Math.cos(theta);
+      const sinTheta = Math.sin(theta);
+      shiftedSamples = new Float32Array(sampleCount);
+      mixedSamples = new Float32Array(sampleCount);
+
+      for (let i = 0; i < sampleCount; i++) {
+        const shiftedValue = originalSamples[i] * cosTheta - hilbertSamples[i] * sinTheta;
+        shiftedSamples[i] = shiftedValue;
+        mixedSamples[i] = originalSamples[i] + shiftedValue;
+      }
+
+      mixedOutputGain = computeMixedOutputGain(mixedSamples);
+    }
+
+    function getAudibleSamples() {
+      if (applyShiftedCopy && mixedSamples) {
+        return mixedSamples;
+      }
+      return originalSamples;
+    }
+
+    const COMPARISON_LEGEND_LABELS = ['Original', 'Shifted Copy', 'Preview Result'];
+    const LEGEND_SWATCH_AND_GAP_PX = 56;
+    const LEGEND_SIDE_PADDING_PX = 24;
+    const LEGEND_ROW_HEIGHT_PX = 26;
+    let comparisonLegendMetrics = null;
+
+    function getLegendFontSpec() {
+      var bodyStyle = window.getComputedStyle(document.body);
+      var fontSize = bodyStyle.fontSize || '11pt';
+      var fontFamily = bodyStyle.fontFamily || 'sans-serif';
+      return fontSize + ' ' + fontFamily;
+    }
+
+    function getComparisonLegendMetrics() {
+      if (comparisonLegendMetrics) {
+        return comparisonLegendMetrics;
+      }
+
+      var canvas = document.createElement('canvas');
+      var context = canvas.getContext('2d');
+      var longestLabelWidth = 0;
+      context.font = getLegendFontSpec();
+
+      for (var i = 0; i < COMPARISON_LEGEND_LABELS.length; i++) {
+        longestLabelWidth = Math.max(
+          longestLabelWidth,
+          Math.ceil(context.measureText(COMPARISON_LEGEND_LABELS[i]).width)
+        );
+      }
+
+      comparisonLegendMetrics = {
+        desktopRightMargin: longestLabelWidth + LEGEND_SWATCH_AND_GAP_PX + LEGEND_SIDE_PADDING_PX,
+        mobileBottomMargin: 2 * LEGEND_ROW_HEIGHT_PX + 32,
+      };
+
+      return comparisonLegendMetrics;
+    }
+
+    function getComparisonPlotLayout(title, xaxis, yaxis) {
+      var isNarrow = window.innerWidth <= 600;
+      var legendMetrics = getComparisonLegendMetrics();
+      return {
+        title: title,
+        xaxis: xaxis,
+        yaxis: yaxis,
+        margin: isNarrow
+          ? { t: 30, r: 15, b: legendMetrics.mobileBottomMargin, l: 40 }
+          : { t: 30, r: legendMetrics.desktopRightMargin, b: 35, l: 40 },
+        legend: isNarrow
+          ? {
+            orientation: 'h',
+            x: 0,
+            xanchor: 'left',
+            y: -0.45,
+            yanchor: 'top',
+            bgcolor: 'rgba(0,0,0,0)',
+            borderwidth: 0,
+          }
+          : {
+            orientation: 'v',
+            x: 1.02,
+            xanchor: 'left',
+            y: 1,
+            yanchor: 'top',
+            bgcolor: 'rgba(0,0,0,0)',
+            borderwidth: 0,
+          },
+        autosize: true,
+      };
+    }
+
     function plotWaveform(sampleOffset) {
+      const appliedResultLabel = 'Result';
       const offset = sampleOffset || 0;
-      const end = Math.min(offset + waveformDisplayWindow, processedLength);
+      const end = Math.min(offset + waveformDisplayWindow, sampleCount);
       const N = end - offset;
 
       if (N <= 0) {
@@ -451,90 +813,160 @@
       }
 
       const theta = [];
-      const amplitudes = [];
+      const originalAmplitudes = [];
+      const shiftedAmplitudes = [];
+      const resultAmplitudes = [];
+      let peak = 1;
       for (let i = 0; i < N; i++) {
         theta.push((2 * Math.PI * i) / N);
-        amplitudes.push(originalSamples[offset + i]);
+        const originalValue = originalSamples[offset + i];
+        const shiftedValue = shiftedSamples ? shiftedSamples[offset + i] : 0;
+        const resultValue = mixedSamples ? mixedSamples[offset + i] : originalValue;
+        originalAmplitudes.push(originalValue);
+        shiftedAmplitudes.push(shiftedValue);
+        resultAmplitudes.push(resultValue);
+        peak = Math.max(peak, Math.abs(originalValue), Math.abs(shiftedValue), Math.abs(resultValue));
       }
 
-      const trace = {
+      const traces = [{
         x: theta,
-        y: amplitudes,
+        y: originalAmplitudes,
         mode: 'lines',
         name: 'Original',
         line: { color: '#4983db' },
-      };
+      }, {
+        x: theta,
+        y: shiftedAmplitudes,
+        mode: 'lines',
+        name: 'Shifted Copy',
+        line: {
+          color: '#f28e2b',
+        },
+        opacity: applyShiftedCopy ? 1 : 0.4,
+      }, {
+        x: theta,
+        y: resultAmplitudes,
+        mode: 'lines',
+        name: applyShiftedCopy ? appliedResultLabel : 'Preview Result',
+        line: {
+          color: '#2a9d62',
+          width: 3,
+        },
+        opacity: applyShiftedCopy ? 1 : 0.4,
+      }];
 
-      const layout = {
-        title: 'Waveform',
-        xaxis: { title: 'θ (radians)', range: [0, 2 * Math.PI], fixedrange: true },
-        yaxis: { title: 'Amplitude', range: [-1, 1], fixedrange: true },
-        margin: { t: 30, r: 15, b: 35, l: 40 },
-        autosize: true,
-      };
+      const yLimit = Math.max(1, peak * 1.1);
+
+      const layout = getComparisonPlotLayout(
+        'Waveform',
+        {
+          title: 'θ (radians)',
+          range: [0, 2 * Math.PI],
+          fixedrange: true,
+          tickvals: [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2, 2 * Math.PI],
+          ticktext: ['0', 'π/2', 'π', '3π/2', '2π'],
+        },
+        { title: 'Amplitude', range: [-yLimit, yLimit], fixedrange: true },
+      );
 
       if (!waveformInitialised) {
-        Plotly.newPlot('waveformPlot', [trace], layout, { staticPlot: true, responsive: true });
+        Plotly.newPlot('waveformPlot', traces, layout, { staticPlot: true, responsive: true });
         waveformInitialised = true;
       } else {
-        Plotly.react('waveformPlot', [trace], layout);
+        Plotly.react('waveformPlot', traces, layout);
       }
     }
 
     function plotSpectrum(sampleOffset) {
+      const appliedResultLabel = 'Result';
       const offset = sampleOffset || 0;
-      const end = Math.min(offset + SPECTRUM_DISPLAY_WINDOW, processedLength);
+      const end = Math.min(offset + SPECTRUM_DISPLAY_WINDOW, sampleCount);
       const N = end - offset;
 
       if (N <= 0) {
         return;
       }
 
-      const complexSamples = [];
+      const originalComplexSamples = [];
+      const shiftedComplexSamples = [];
+      const resultComplexSamples = [];
       for (let i = offset; i < end; i++) {
-        complexSamples.push(new Complex(originalSamples[i]));
+        originalComplexSamples.push(new Complex(originalSamples[i]));
+        shiftedComplexSamples.push(new Complex(shiftedSamples ? shiftedSamples[i] : 0));
+        resultComplexSamples.push(new Complex(mixedSamples ? mixedSamples[i] : originalSamples[i]));
       }
 
       // pad to the FFT window size if needed
-      while (complexSamples.length < SPECTRUM_DISPLAY_WINDOW) {
-        complexSamples.push(new Complex(0));
+      while (originalComplexSamples.length < SPECTRUM_DISPLAY_WINDOW) {
+        originalComplexSamples.push(new Complex(0));
+        shiftedComplexSamples.push(new Complex(0));
+        resultComplexSamples.push(new Complex(0));
       }
 
-      const windowSpectrum = fft(complexSamples);
+      const originalWindowSpectrum = fft(originalComplexSamples);
+      const shiftedWindowSpectrum = fft(shiftedComplexSamples);
+      const resultWindowSpectrum = fft(resultComplexSamples);
       // only show the first half (up to Nyquist: sampleRate / 2),
       // the second half is a mirror for real signals
       const halfN = SPECTRUM_DISPLAY_WINDOW / 2;
       const freqs = [];
-      const magnitudes = [];
+      const originalMagnitudes = [];
+      const shiftedMagnitudes = [];
+      const resultMagnitudes = [];
 
       for (let k = 0; k < halfN; k++) {
         freqs.push(k * sampleRate / SPECTRUM_DISPLAY_WINDOW);
-        const mag = Math.sqrt(windowSpectrum[k].re * windowSpectrum[k].re + windowSpectrum[k].im * windowSpectrum[k].im);
+        const originalMag = Math.sqrt(originalWindowSpectrum[k].re * originalWindowSpectrum[k].re + originalWindowSpectrum[k].im * originalWindowSpectrum[k].im);
+        const shiftedMag = Math.sqrt(shiftedWindowSpectrum[k].re * shiftedWindowSpectrum[k].re + shiftedWindowSpectrum[k].im * shiftedWindowSpectrum[k].im);
+        const resultMag = Math.sqrt(resultWindowSpectrum[k].re * resultWindowSpectrum[k].re + resultWindowSpectrum[k].im * resultWindowSpectrum[k].im);
         // use log scale so we can see the smaller components
         // (same approach as blurrier's frequency map visualization)
-        magnitudes.push(20 * Math.log1p(mag));
+        // 20 comes from the standard dB formula (20 * log10(amplitude));
+        // log1p(x) = ln(1 + x) is used instead of log10 to avoid -Infinity
+        // when magnitude is 0. not true dB, but a similar-feeling scale.
+        originalMagnitudes.push(20 * Math.log1p(originalMag));
+        shiftedMagnitudes.push(20 * Math.log1p(shiftedMag));
+        resultMagnitudes.push(20 * Math.log1p(resultMag));
       }
 
-      const trace = {
+      const traces = [{
         x: freqs,
-        y: magnitudes,
+        y: originalMagnitudes,
         mode: 'lines',
+        name: 'Original',
         line: { color: '#4983db' },
-      };
+      }, {
+        x: freqs,
+        y: shiftedMagnitudes,
+        mode: 'lines',
+        name: 'Shifted Copy',
+        line: {
+          color: '#f28e2b',
+        },
+        opacity: applyShiftedCopy ? 1 : 0.4,
+      }, {
+        x: freqs,
+        y: resultMagnitudes,
+        mode: 'lines',
+        name: applyShiftedCopy ? appliedResultLabel : 'Preview Result',
+        line: {
+          color: '#2a9d62',
+          width: 3,
+        },
+        opacity: applyShiftedCopy ? 1 : 0.4,
+      }];
 
-      const layout = {
-        title: 'Frequency Spectrum',
-        xaxis: { title: 'Frequency (Hz)' },
-        yaxis: { title: 'Magnitude (dB)', range: [0, 150], fixedrange: true },
-        margin: { t: 30, r: 15, b: 35, l: 40 },
-        autosize: true,
-      };
+      const layout = getComparisonPlotLayout(
+        'Frequency Spectrum',
+        { title: 'Frequency (Hz)' },
+        { title: 'Magnitude (dB)', range: [0, 150], fixedrange: true },
+      );
 
       if (!spectrumInitialised) {
-        Plotly.newPlot('spectrumPlot', [trace], layout, { staticPlot: true, responsive: true });
+        Plotly.newPlot('spectrumPlot', traces, layout, { staticPlot: true, responsive: true });
         spectrumInitialised = true;
       } else {
-        Plotly.react('spectrumPlot', [trace], layout);
+        Plotly.react('spectrumPlot', traces, layout);
       }
     }
 
@@ -547,12 +979,145 @@
     let playbackSampleOffset = 0;
     let currentPlaybackRate = 1;
     let animFrameId = null;
+    let outputGainNode = null;
+    let silentBypassVideo = null;
+    let needsPlaybackRefresh = false;
+    let phasePlaybackRefreshTimeoutId = null;
+
+    const PHASE_PLAYBACK_REFRESH_DELAY_MS = 100;
+    const IOS_SILENT_BYPASS_VIDEO_URL = 'assets/tiny-silent.mp4';
 
     function getAudioContext() {
       if (!audioCtx) {
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       }
       return audioCtx;
+    }
+
+    function getOutputGainNode() {
+      const ctx = getAudioContext();
+      if (!outputGainNode) {
+        outputGainNode = ctx.createGain();
+        outputGainNode.connect(ctx.destination);
+      }
+      return outputGainNode;
+    }
+
+    function isIOSPlaybackBypassNeeded() {
+      const ua = navigator.userAgent || '';
+      const platform = navigator.platform || '';
+      return /ipad|iphone|ipod/i.test(ua) ||
+        (/mac/i.test(platform) && navigator.maxTouchPoints > 1);
+    }
+
+    function ensureSilentBypassVideo() {
+      if (silentBypassVideo) {
+        return silentBypassVideo;
+      }
+      const video = document.createElement('video');
+      video.src = IOS_SILENT_BYPASS_VIDEO_URL;
+      video.loop = true;
+      video.preload = 'auto';
+      video.playsInline = true;
+      video.muted = false;
+      video.volume = 1;
+      video.setAttribute('aria-hidden', 'true');
+      video.tabIndex = -1;
+      video.style.display = 'none';
+      silentBypassVideo = video;
+      return silentBypassVideo;
+    }
+
+    function waitForSilentBypassCanPlayThrough(video, timeoutMs = 3000) {
+      if (video.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA) {
+        console.log('video already canplaythrough-ready');
+        return Promise.resolve();
+      }
+      console.log('waiting for video canplaythrough');
+      return new Promise(function (resolve, reject) {
+        let timeoutId = null;
+
+        function cleanup() {
+          video.removeEventListener('canplaythrough', handleCanPlayThrough);
+          video.removeEventListener('error', handleError);
+          video.removeEventListener('abort', handleAbort);
+          if (timeoutId) {
+            clearTimeout(timeoutId);
+            timeoutId = null;
+          }
+        }
+
+        function handleCanPlayThrough() {
+          console.log('video canplaythrough');
+          cleanup();
+          resolve();
+        }
+
+        function handleError() {
+          console.error('video error while waiting for canplaythrough');
+          cleanup();
+          reject(new Error('The iPhone audio helper video failed to load.'));
+        }
+
+        function handleAbort() {
+          console.error('video aborted while waiting for canplaythrough');
+          cleanup();
+          reject(new Error('The iPhone audio helper video was aborted.'));
+        }
+
+        timeoutId = setTimeout(function () {
+          console.error('timed out waiting for video canplaythrough');
+          cleanup();
+          reject(new Error('Timed out while preparing the iPhone audio helper.'));
+        }, timeoutMs);
+
+        video.addEventListener('canplaythrough', handleCanPlayThrough, { once: true });
+        video.addEventListener('error', handleError, { once: true });
+        video.addEventListener('abort', handleAbort, { once: true });
+        video.load();
+      });
+    }
+
+    async function prepareSilentBypass() {
+      if (!isIOSPlaybackBypassNeeded()) {
+        console.log('ios bypass not neded');
+        return;
+      }
+      console.log('ios bypass');
+      const video = ensureSilentBypassVideo();
+      if (video.paused || video.ended) {
+        try {
+          video.currentTime = 0;
+        } catch (e) {
+          console.error('error resetting video', { cause: e });
+        }
+      }
+      await waitForSilentBypassCanPlayThrough(video);
+    }
+
+    async function startSilentBypassPlayback() {
+      if (!isIOSPlaybackBypassNeeded()) {
+        return;
+      }
+      const video = ensureSilentBypassVideo();
+      try {
+        console.log('called video play');
+        await video.play();
+        console.log('done calling video play');
+      } catch (err) {
+        console.error('error playing video', { cause: err });
+        throw new Error('The iPhone audio helper video could not start.');
+      }
+    }
+
+    function stopSilentBypass() {
+      if (!silentBypassVideo) {
+        return;
+      }
+      silentBypassVideo.pause();
+      try {
+        silentBypassVideo.currentTime = 0;
+      } catch (e) {}
     }
 
     function setTransportEnabled(enabled) {
@@ -569,7 +1134,7 @@
         return;
       }
       if (selectedValue === 'custom') {
-        audioCredit.textContent = customFileName ? 'Source: Custom file — ' + customFileName : 'Source: Custom file';
+        audioCredit.textContent = customFileName ? 'Source: Custom file - ' + customFileName : 'Source: Custom file';
         return;
       }
       audioCredit.textContent = '';
@@ -578,7 +1143,7 @@
     function getCurrentPlaybackSampleOffset(now = getAudioContext().currentTime) {
       const elapsed = now - playbackStartTime;
       const advancedSamples = Math.floor(elapsed * sampleRate * currentPlaybackRate);
-      return Math.min(processedLength, playbackSampleOffset + advancedSamples);
+      return Math.min(sampleCount, playbackSampleOffset + advancedSamples);
     }
 
     function getCurrentViewOffset() {
@@ -594,17 +1159,22 @@
     }
 
     function syncPlaybackTimeline(nextRate, now = getAudioContext().currentTime) {
+      snapshotPlaybackOffset(now);
+      currentPlaybackRate = nextRate;
+    }
+
+    function snapshotPlaybackOffset(now = getAudioContext().currentTime) {
       playbackSampleOffset = getCurrentPlaybackSampleOffset(now);
       playbackStartTime = now;
-      currentPlaybackRate = nextRate;
     }
 
     function resetPlaybackView() {
       if (!originalSamples) {
         return;
       }
-      plotWaveform(0);
-      plotSpectrum(0);
+      const viewOffset = isPlaying ? getCurrentPlaybackSampleOffset() : 0;
+      plotWaveform(viewOffset);
+      plotSpectrum(viewOffset);
     }
 
     function updateTransportState() {
@@ -617,11 +1187,16 @@
       stopPlayback();
       audioBuffer = null;
       originalSamples = null;
-      inverseSamples = null;
-      spectrum = null;
-      processedLength = 0;
+      hilbertSamples = null;
+      shiftedSamples = null;
+      mixedSamples = null;
+      sampleCount = 0;
+      fftLength = 0;
+      mixedOutputGain = 1;
       waveformInitialised = false;
       spectrumInitialised = false;
+      needsPlaybackRefresh = false;
+      setPhaseControlsEnabled(false);
       setTransportEnabled(false);
     }
 
@@ -678,79 +1253,203 @@
       }
     }
 
-    function startPlayback() {
-      if (!audioBuffer) {
-        return;
-      }
+    function buildPlaybackSource(sampleOffset) {
       const ctx = getAudioContext();
-      if (isPaused) {
-        ctx.resume();
-        isPaused = false;
-        isPlaying = true;
-        updateTransportState();
-        startAnimationLoop();
-        return;
+      const clampedOffset = Math.min(sampleOffset, sampleCount);
+      if (!sampleCount) {
+        return false;
       }
-      stopPlayback();
-      // create a new buffer with only the processed (capped) portion
-      const playbackBuffer = ctx.createBuffer(1, processedLength, sampleRate);
-      playbackBuffer.getChannelData(0).set(originalSamples);
-      sourceNode = ctx.createBufferSource();
-      sourceNode.buffer = playbackBuffer;
-      currentPlaybackRate = parseFloat(playbackRateSelect.value);
-      sourceNode.playbackRate.value = currentPlaybackRate;
-      sourceNode.connect(ctx.destination);
-      sourceNode.onended = function () {
+      if (clampedOffset >= sampleCount) {
+        return false;
+      }
+      const playbackBuffer = ctx.createBuffer(1, sampleCount, sampleRate);
+      playbackBuffer.getChannelData(0).set(getAudibleSamples());
+
+      const nextSourceNode = ctx.createBufferSource();
+      nextSourceNode.buffer = playbackBuffer;
+      nextSourceNode.playbackRate.value = currentPlaybackRate;
+      nextSourceNode.connect(getOutputGainNode());
+      updateOutputGain();
+      nextSourceNode.onended = function () {
+        if (nextSourceNode !== sourceNode) {
+          return;
+        }
+        stopSilentBypass();
         isPlaying = false;
         isPaused = false;
         sourceNode = null;
         playbackSampleOffset = 0;
         playbackStartTime = 0;
+        clearPhasePlaybackRefreshTimeout();
+        needsPlaybackRefresh = false;
         stopAnimationLoop();
         resetPlaybackView();
         updateTransportState();
       };
-      playbackSampleOffset = 0;
+      nextSourceNode.start(0, clampedOffset / sampleRate);
+
+      sourceNode = nextSourceNode;
+      playbackSampleOffset = clampedOffset;
       playbackStartTime = ctx.currentTime;
-      sourceNode.start();
-      isPlaying = true;
-      isPaused = false;
-      updateTransportState();
-      startAnimationLoop();
+      return true;
     }
 
-    function togglePlayback() {
+    function replacePlaybackSource(sampleOffset) {
+      if (!audioBuffer) {
+        return false;
+      }
+      if (sampleOffset >= sampleCount) {
+        stopPlayback();
+        return false;
+      }
+      clearPhasePlaybackRefreshTimeout();
+      if (sourceNode) {
+        try { sourceNode.stop(); } catch (e) {}
+        sourceNode.disconnect();
+        sourceNode = null;
+      }
+      return buildPlaybackSource(sampleOffset);
+    }
+
+    function schedulePlaybackRefresh() {
+      if (!isPlaying) {
+        return;
+      }
+      if (isPaused) {
+        needsPlaybackRefresh = true;
+        return;
+      }
+      clearPhasePlaybackRefreshTimeout();
+      phasePlaybackRefreshTimeoutId = setTimeout(function () {
+        phasePlaybackRefreshTimeoutId = null;
+        if (!isPlaying || isPaused || !audioBuffer) {
+          return;
+        }
+        needsPlaybackRefresh = false;
+        replacePlaybackSource(getCurrentPlaybackSampleOffset());
+      }, PHASE_PLAYBACK_REFRESH_DELAY_MS);
+    }
+
+    async function startPlayback() {
+      if (!audioBuffer || !sampleCount) {
+        return;
+      }
+      try {
+        await prepareSilentBypass();
+        console.log('prepared video');
+        await startSilentBypassPlayback();
+        console.log('started video');
+        const ctx = getAudioContext();
+        console.log('retrieved audio context');
+        if (isPaused) {
+          if (needsPlaybackRefresh) {
+            if (!replacePlaybackSource(playbackSampleOffset)) {
+              return;
+            }
+            needsPlaybackRefresh = false;
+          }
+          await ctx.resume();
+          isPaused = false;
+          isPlaying = true;
+          updateTransportState();
+          startAnimationLoop();
+          return;
+        }
+        stopPlayback();
+        // currentPlaybackRate = parseFloat(playbackRateSelect.value);
+        currentPlaybackRate = 1;
+        await ctx.resume();
+        buildPlaybackSource(0);
+        isPlaying = true;
+        isPaused = false;
+        updateTransportState();
+        startAnimationLoop();
+      } catch (err) {
+        console.error('failed to prepare playback start', { cause: err });
+        stopSilentBypass();
+        statusLabel.textContent = 'Could not prepare iPhone audio helper. Try again or turn off Silent Mode.';
+      }
+    }
+
+    async function togglePlayback() {
       if (!audioBuffer) {
         return;
       }
       if (!isPlaying || isPaused) {
-        startPlayback();
+        await startPlayback();
         return;
       }
+      pausePlayback();
+    }
+
+    function pausePlayback() {
       const ctx = getAudioContext();
+      const hadPendingRefresh = !!phasePlaybackRefreshTimeoutId;
+      clearPhasePlaybackRefreshTimeout();
+      snapshotPlaybackOffset(ctx.currentTime);
+      if (hadPendingRefresh) {
+        needsPlaybackRefresh = true;
+      }
       ctx.suspend();
+      stopSilentBypass();
       isPaused = true;
       stopAnimationLoop();
       updateTransportState();
     }
 
     function stopPlayback() {
+      clearPhasePlaybackRefreshTimeout();
       stopAnimationLoop();
+      stopSilentBypass();
       if (sourceNode) {
         try { sourceNode.stop(); } catch (e) {}
         sourceNode.disconnect();
         sourceNode = null;
       }
-      if (audioCtx && audioCtx.state === 'suspended') {
-        audioCtx.resume();
-      }
       isPlaying = false;
       isPaused = false;
       playbackSampleOffset = 0;
       playbackStartTime = 0;
-      currentPlaybackRate = parseFloat(playbackRateSelect.value);
+      // currentPlaybackRate = parseFloat(playbackRateSelect.value);
+      currentPlaybackRate = 1;
+      needsPlaybackRefresh = false;
       resetPlaybackView();
       updateTransportState();
+    }
+
+    function refreshPhaseDependentViews() {
+      if (!originalSamples) {
+        return;
+      }
+      const viewOffset = getCurrentViewOffset();
+      plotWaveform(viewOffset);
+      plotSpectrum(viewOffset);
+    }
+
+    function handlePhaseOrMixChange({ audibleChanged = false, debouncePlaybackRefresh = false } = {}) {
+      updatePhaseShiftState();
+      refreshPhaseDependentViews();
+
+      if (!audibleChanged) {
+        return;
+      }
+
+      if (!isPlaying) {
+        return;
+      }
+
+      if (isPaused) {
+        needsPlaybackRefresh = true;
+        return;
+      }
+
+      if (debouncePlaybackRefresh) {
+        schedulePlaybackRefresh();
+        return;
+      }
+
+      needsPlaybackRefresh = false;
+      replacePlaybackSource(getCurrentPlaybackSampleOffset());
     }
 
     audioSelect.addEventListener('change', function () {
@@ -772,9 +1471,12 @@
       }
     });
 
-    playBtn.addEventListener('click', togglePlayback);
+    playBtn.addEventListener('click', function () {
+      togglePlayback();
+    });
     stopBtn.addEventListener('click', stopPlayback);
 
+    /*
     playbackRateSelect.addEventListener('change', function () {
       const nextRate = parseFloat(this.value);
       if (sourceNode) {
@@ -784,6 +1486,7 @@
         currentPlaybackRate = nextRate;
       }
     });
+    */
 
     waveformZoomSlider.addEventListener('input', function () {
       updateWaveformZoom();
@@ -793,7 +1496,30 @@
       plotWaveform(getCurrentViewOffset());
     });
 
+    phaseShiftSlider.addEventListener('input', function () {
+      phaseDegrees = parseInt(this.value, 10);
+      handlePhaseOrMixChange({
+        audibleChanged: applyShiftedCopy,
+        debouncePlaybackRefresh: true,
+      });
+    });
+
+    phaseShiftSlider.addEventListener('change', function () {
+      phaseDegrees = parseInt(this.value, 10);
+      handlePhaseOrMixChange({ audibleChanged: applyShiftedCopy });
+    });
+
+    applyShiftedCopyCheckbox.addEventListener('change', function () {
+      applyShiftedCopy = this.checked;
+      handlePhaseOrMixChange({ audibleChanged: true });
+      if (!isPlaying || isPaused) {
+        updateOutputGain();
+      }
+    });
+
     updateWaveformZoom();
+    updatePhaseReadout();
+    setPhaseControlsEnabled(false);
     updateAudioCredit(audioSelect.value);
     loadAudioFromUrl(audioSelect.value);
   </script>
